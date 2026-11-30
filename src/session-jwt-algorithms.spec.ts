@@ -1,0 +1,154 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { exportJWK, generateKeyPair, SignJWT, type JWK, type KeyLike } from 'jose';
+import { verifyAccessToken } from './session.js';
+
+type KeyEntry = {
+  alg: string;
+  kid: string;
+  privateKey: KeyLike;
+  jwk: JWK;
+};
+
+describe('verifyAccessToken algorithm handling', () => {
+  let server: http.Server;
+  let issuer: string;
+  let serveMixedJwks = false;
+  const entries = new Map<string, KeyEntry>();
+  let rsaNoAlgKey: KeyEntry;
+
+  const ENV_KEYS = ['WORKOS_API_HOSTNAME', 'WORKOS_API_HTTPS', 'WORKOS_API_PORT', 'WORKOS_CLIENT_ID'] as const;
+  let originalEnv: Record<string, string | undefined>;
+
+  beforeAll(async () => {
+    originalEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
+
+    const specs: Array<{ alg: string; kid: string }> = [
+      { alg: 'RS256', kid: 'kid-rs256' },
+      { alg: 'ES256', kid: 'kid-es256' },
+      { alg: 'ES384', kid: 'kid-es384' },
+      { alg: 'ES512', kid: 'kid-es512' },
+      { alg: 'EdDSA', kid: 'kid-eddsa' },
+    ];
+
+    for (const { alg, kid } of specs) {
+      const { privateKey, publicKey } = await generateKeyPair(alg);
+      entries.set(alg, {
+        alg,
+        kid,
+        privateKey,
+        jwk: { ...(await exportJWK(publicKey)), kid, alg, use: 'sig' },
+      });
+    }
+
+    // RSA key without alg verifies the explicit allowlist blocks PS256 even when JWK omits alg.
+    const rsaNoAlg = await generateKeyPair('PS256');
+    rsaNoAlgKey = {
+      alg: 'PS256',
+      kid: 'kid-rsa-no-alg',
+      privateKey: rsaNoAlg.privateKey,
+      jwk: { ...(await exportJWK(rsaNoAlg.publicKey)), kid: 'kid-rsa-no-alg', use: 'sig' },
+    };
+
+    const rs256OnlyKeys: JWK[] = [entries.get('RS256')!.jwk];
+    const mixedKeys: JWK[] = [
+      ...Array.from(entries.values(), (e) => e.jwk),
+      rsaNoAlgKey.jwk,
+      // Include a future post-quantum key alongside supported keys to verify JWKS tolerance.
+      { kty: 'AKP', alg: 'ML-DSA-65', kid: 'kid-future-pq', use: 'sig', pub: 'AAAA' } as JWK,
+    ];
+
+    server = http.createServer((req, res) => {
+      if (req.url === `/sso/jwks/${process.env.WORKOS_CLIENT_ID}`) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ keys: serveMixedJwks ? mixedKeys : rs256OnlyKeys }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    const port = await new Promise<number>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve((server.address() as AddressInfo).port));
+    });
+
+    process.env.WORKOS_API_HOSTNAME = '127.0.0.1';
+    process.env.WORKOS_API_HTTPS = 'false';
+    process.env.WORKOS_API_PORT = String(port);
+    issuer = `http://127.0.0.1:${port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    for (const key of ENV_KEYS) {
+      if (originalEnv[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = originalEnv[key];
+      }
+    }
+  });
+
+  async function signUserToken(alg: string, kid: string, key: KeyLike) {
+    const now = Math.floor(Date.now() / 1000);
+    return new SignJWT({ sid: 'session_123', auth_time: now })
+      .setProtectedHeader({ alg, kid })
+      .setIssuer(issuer)
+      .setSubject('user_123')
+      .setIssuedAt(now)
+      .setExpirationTime(now + 3600)
+      .sign(key);
+  }
+
+  it('remains backwards compatible with legacy RS256-only JWKS', async () => {
+    serveMixedJwks = false;
+    const rs256 = entries.get('RS256')!;
+    const token = await signUserToken(rs256.alg, rs256.kid, rs256.privateKey);
+
+    await expect(verifyAccessToken(token)).resolves.toBe(true);
+  });
+
+  it.each(['RS256', 'ES256', 'ES384', 'ES512', 'EdDSA'])(
+    'accepts %s tokens against a mixed JWKS containing EC, EdDSA, and PQ keys',
+    async (alg) => {
+      serveMixedJwks = true;
+      // Rotate clientId once so verifyAccessToken rebuilds the JWKS cache for the mixed set.
+      process.env.WORKOS_CLIENT_ID = 'client_mixed_jwks_test';
+      const entry = entries.get(alg)!;
+      const token = await signUserToken(entry.alg, entry.kid, entry.privateKey);
+
+      await expect(verifyAccessToken(token)).resolves.toBe(true);
+    },
+  );
+
+  it('rejects PS256 even when the matching RSA JWK omits alg', async () => {
+    serveMixedJwks = true;
+    process.env.WORKOS_CLIENT_ID = 'client_mixed_jwks_test';
+    const token = await signUserToken(rsaNoAlgKey.alg, rsaNoAlgKey.kid, rsaNoAlgKey.privateKey);
+
+    await expect(verifyAccessToken(token)).resolves.toBe(false);
+  });
+
+  it('rejects alg:none and HS256 tokens', async () => {
+    serveMixedJwks = true;
+    process.env.WORKOS_CLIENT_ID = 'client_mixed_jwks_test';
+    const now = Math.floor(Date.now() / 1000);
+    const noneToken =
+      Buffer.from(JSON.stringify({ alg: 'none', kid: 'kid-rs256' })).toString('base64url') +
+      '.' +
+      Buffer.from(
+        JSON.stringify({ sub: 'user_123', sid: 'session_123', auth_time: now, iss: issuer, exp: now + 3600 }),
+      ).toString('base64url') +
+      '.';
+    const hsToken = await new SignJWT({ sid: 'session_123', auth_time: now })
+      .setProtectedHeader({ alg: 'HS256', kid: 'kid-rs256' })
+      .setIssuer(issuer)
+      .setSubject('user_123')
+      .setIssuedAt(now)
+      .setExpirationTime(now + 3600)
+      .sign(new TextEncoder().encode('super-secret-hmac-key-for-testing-only'));
+
+    await expect(verifyAccessToken(noneToken)).resolves.toBe(false);
+    await expect(verifyAccessToken(hsToken)).resolves.toBe(false);
+  });
+});

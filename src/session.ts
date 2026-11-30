@@ -807,10 +807,27 @@ function isUserAccessTokenPayload(payload: JWTPayload): boolean {
   );
 }
 
+// Restrict JWS algorithms explicitly so non-allowlisted variants (none, HS*, PS*, RS384/512) are rejected even if a JWK omits alg.
+// shortcut: jose v5 verifies RS256/ES*/EdDSA and tolerates unknown PQ JWKs, upgrade to jose v6 when moving to ESM to verify Ed25519/ML-DSA-*.
+const ALLOWED_JWT_ALGORITHMS = [
+  'RS256',
+  'ES256',
+  'ES384',
+  'ES512',
+  'EdDSA',
+  'Ed25519',
+  'ML-DSA-44',
+  'ML-DSA-65',
+  'ML-DSA-87',
+];
+
 export async function verifyAccessToken(accessToken: string) {
   const JWKS = getJWKS();
   try {
-    const { payload } = await jwtVerify(accessToken, JWKS, { issuer: getExpectedIssuer() });
+    const { payload } = await jwtVerify(accessToken, JWKS, {
+      algorithms: ALLOWED_JWT_ALGORITHMS,
+      issuer: getExpectedIssuer(),
+    });
     return isUserAccessTokenPayload(payload);
   } catch (e) {
     return false;
