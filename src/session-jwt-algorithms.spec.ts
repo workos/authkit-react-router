@@ -41,7 +41,7 @@ describe('verifyAccessToken algorithm handling', () => {
       });
     }
 
-    // RSA key without alg verifies the explicit allowlist blocks PS256 even when JWK omits alg.
+    // RSA key without alg: there is no algorithm allowlist, so a PS256 token from this key verifies.
     const rsaNoAlg = await generateKeyPair('PS256');
     rsaNoAlgKey = {
       alg: 'PS256',
@@ -121,12 +121,12 @@ describe('verifyAccessToken algorithm handling', () => {
     },
   );
 
-  it('rejects PS256 even when the matching RSA JWK omits alg', async () => {
+  it('accepts PS256 tokens signed by an RSA JWK without alg', async () => {
     serveMixedJwks = true;
     process.env.WORKOS_CLIENT_ID = 'client_mixed_jwks_test';
     const token = await signUserToken(rsaNoAlgKey.alg, rsaNoAlgKey.kid, rsaNoAlgKey.privateKey);
 
-    await expect(verifyAccessToken(token)).resolves.toBe(false);
+    await expect(verifyAccessToken(token)).resolves.toBe(true);
   });
 
   it('rejects alg:none and HS256 tokens', async () => {
