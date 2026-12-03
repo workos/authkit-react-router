@@ -812,6 +812,7 @@ export async function verifyAccessToken(accessToken: string) {
   try {
     // No `algorithms` allowlist: WorkOS decides which signing algorithms are valid by publishing keys in the JWKS.
     // jose only matches a token to a JWKS key of the right type, so `none` and HS* tokens still fail.
+    // ML-DSA signatures put the sealed cookie over 4 KiB. Support for larger cookies must land before WorkOS signs session tokens with ML-DSA.
     // shortcut: jose v5 cannot verify Ed25519 or ML-DSA-* tokens (treated as invalid), upgrade to jose v6 with the ESM migration.
     const { payload } = await jwtVerify(accessToken, JWKS, { issuer: getExpectedIssuer() });
     return isUserAccessTokenPayload(payload);
