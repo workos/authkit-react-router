@@ -1,12 +1,12 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { exportJWK, generateKeyPair, SignJWT, type JWK, type KeyLike } from 'jose';
+import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import { verifyAccessToken } from './session.js';
 
 type KeyEntry = {
   alg: string;
   kid: string;
-  privateKey: KeyLike;
+  privateKey: CryptoKey;
   jwk: JWK;
 };
 
@@ -16,6 +16,7 @@ describe('verifyAccessToken algorithm handling', () => {
   let serveMixedJwks = false;
   const entries = new Map<string, KeyEntry>();
   let rsaNoAlgKey: KeyEntry;
+  let mlDsaKey: KeyEntry | undefined;
 
   const ENV_KEYS = ['WORKOS_API_HOSTNAME', 'WORKOS_API_HTTPS', 'WORKOS_API_PORT', 'WORKOS_CLIENT_ID'] as const;
   let originalEnv: Record<string, string | undefined>;
@@ -50,12 +51,21 @@ describe('verifyAccessToken algorithm handling', () => {
       jwk: { ...(await exportJWK(rsaNoAlg.publicKey)), kid: 'kid-rsa-no-alg', use: 'sig' },
     };
 
+    try {
+      const mlDsa = await generateKeyPair('ML-DSA-65');
+      const jwk: JWK = { ...(await exportJWK(mlDsa.publicKey)), kid: 'kid-ml-dsa-65', alg: 'ML-DSA-65', use: 'sig' };
+      mlDsaKey = { alg: 'ML-DSA-65', kid: 'kid-ml-dsa-65', privateKey: mlDsa.privateKey, jwk };
+    } catch {
+      // This runtime's WebCrypto has no ML-DSA (Node 20/22).
+    }
+
     const rs256OnlyKeys: JWK[] = [entries.get('RS256')!.jwk];
     const mixedKeys: JWK[] = [
       ...Array.from(entries.values(), (e) => e.jwk),
       rsaNoAlgKey.jwk,
       // The same RSA key pinned to RS256 by its JWK `alg`.
       { ...rsaNoAlgKey.jwk, kid: 'kid-rsa-pinned-rs256', alg: 'RS256' },
+      ...(mlDsaKey ? [mlDsaKey.jwk] : []),
       // Include a future post-quantum key alongside supported keys to verify JWKS tolerance.
       { kty: 'AKP', alg: 'ML-DSA-65', kid: 'kid-future-pq', use: 'sig', pub: 'AAAA' } as JWK,
     ];
@@ -91,7 +101,7 @@ describe('verifyAccessToken algorithm handling', () => {
     }
   });
 
-  async function signUserToken(alg: string, kid: string, key: KeyLike) {
+  async function signUserToken(alg: string, kid: string, key: CryptoKey) {
     const now = Math.floor(Date.now() / 1000);
     return new SignJWT({ sid: 'session_123', auth_time: now })
       .setProtectedHeader({ alg, kid })
@@ -138,6 +148,16 @@ describe('verifyAccessToken algorithm handling', () => {
     const token = await signUserToken('PS256', 'kid-rsa-pinned-rs256', rsaNoAlgKey.privateKey);
 
     await expect(verifyAccessToken(token)).resolves.toBe(false);
+  });
+
+  // WebCrypto has ML-DSA from Node 24.
+  const itWithMlDsa = Number(process.versions.node.split('.')[0]) >= 24 ? it : it.skip;
+  itWithMlDsa('verifies ML-DSA-65 tokens when the runtime supports ML-DSA', async () => {
+    serveMixedJwks = true;
+    process.env.WORKOS_CLIENT_ID = 'client_mixed_jwks_test';
+    const token = await signUserToken(mlDsaKey!.alg, mlDsaKey!.kid, mlDsaKey!.privateKey);
+
+    await expect(verifyAccessToken(token)).resolves.toBe(true);
   });
 
   it('rejects alg:none and HS256 tokens', async () => {
