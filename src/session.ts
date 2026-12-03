@@ -776,9 +776,10 @@ let cachedJWKS: ReturnType<typeof Jose.createRemoteJWKSet> | undefined;
 let cachedJWKSUrl: string | undefined;
 
 async function getJWKS(): Promise<ReturnType<typeof Jose.createRemoteJWKSet>> {
+  // Await before the cache check so concurrent first calls share one JWKS instead of each creating their own.
+  const { createRemoteJWKSet } = await getJose();
   const jwksUrl = getWorkOS().userManagement.getJwksUrl(getConfig('clientId'));
   if (!cachedJWKS || cachedJWKSUrl !== jwksUrl) {
-    const { createRemoteJWKSet } = await getJose();
     cachedJWKS = createRemoteJWKSet(new URL(jwksUrl));
     cachedJWKSUrl = jwksUrl;
   }

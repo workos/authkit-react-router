@@ -1406,6 +1406,18 @@ describe('session', () => {
       expect(createRemoteJWKSet).not.toHaveBeenCalled();
     });
 
+    it('creates one JWKS instance when the first verifications run concurrently', async () => {
+      const { authkitLoader, createRemoteJWKSet } = loadIsolated();
+
+      await Promise.all(
+        ['a', 'b', 'c'].map((path) =>
+          authkitLoader(createLoaderArgs(new Request(`http://example.com/${path}`, { headers: { Cookie: 'cookie' } }))),
+        ),
+      );
+
+      expect(createRemoteJWKSet).toHaveBeenCalledTimes(1);
+    });
+
     it('rebuilds the JWKS instance when the JWKS URL changes', async () => {
       const { authkitLoader, createRemoteJWKSet, getJwksUrl } = loadIsolated();
 
