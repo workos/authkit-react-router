@@ -472,7 +472,7 @@ describe('session', () => {
           payload: { sid: 'test-session-id', auth_time: 1700000000 },
           protectedHeader: { alg: 'RS256' },
           key: new TextEncoder().encode('test-key'),
-        } as jose.JWTVerifyResult & jose.ResolvedKey<jose.KeyLike>);
+        } as jose.JWTVerifyResult & jose.ResolvedKey);
         (jose.decodeJwt as jest.Mock).mockReturnValue({
           sid: 'test-session-id',
           org_id: 'org-123',
@@ -624,7 +624,7 @@ describe('session', () => {
           payload: { sid: 'test-session-id', auth_time: 1700000000, ...claims },
           protectedHeader: { alg: 'RS256' },
           key: new TextEncoder().encode('test-key'),
-        } as jose.JWTVerifyResult & jose.ResolvedKey<jose.KeyLike>);
+        } as jose.JWTVerifyResult & jose.ResolvedKey);
         authenticateWithRefreshToken.mockRejectedValue(new Error('Refresh failed'));
 
         await expect(authkitLoader(createLoaderArgs(createMockRequest()))).rejects.toBeDefined();
@@ -1404,6 +1404,18 @@ describe('session', () => {
 
       expect(jwtVerify).toHaveBeenCalled();
       expect(createRemoteJWKSet).not.toHaveBeenCalled();
+    });
+
+    it('creates one JWKS instance when the first verifications run concurrently', async () => {
+      const { authkitLoader, createRemoteJWKSet } = loadIsolated();
+
+      await Promise.all(
+        ['a', 'b', 'c'].map((path) =>
+          authkitLoader(createLoaderArgs(new Request(`http://example.com/${path}`, { headers: { Cookie: 'cookie' } }))),
+        ),
+      );
+
+      expect(createRemoteJWKSet).toHaveBeenCalledTimes(1);
     });
 
     it('rebuilds the JWKS instance when the JWKS URL changes', async () => {

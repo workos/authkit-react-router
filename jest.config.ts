@@ -3,18 +3,12 @@ import { buildSync } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// react-router 8 is ESM-only and Jest's CommonJS runtime can't require() it, so
-// tests get a CJS bundle of it. v7 ships CJS and is used as-is.
-// shortcut: bundles react-router for tests, drop once the suite runs as native ESM (e.g. Vitest).
-function reactRouterModuleMapper(): Record<string, string> {
-  const { version } = JSON.parse(readFileSync(join(__dirname, 'node_modules/react-router/package.json'), 'utf8'));
-  if (Number(version.split('.')[0]) < 8) {
-    return {};
-  }
-
-  const outfile = join(__dirname, 'node_modules/.cache/authkit-react-router/react-router.cjs');
+// Jest's CommonJS runtime can't require() ESM-only packages, so tests get a CJS bundle of them.
+// shortcut: bundles ESM-only deps for tests, drop once the suite runs as native ESM (e.g. Vitest).
+function bundleForJest(specifier: string): string {
+  const outfile = join(__dirname, `node_modules/.cache/authkit-react-router/${specifier}.cjs`);
   buildSync({
-    entryPoints: [require.resolve('react-router')],
+    entryPoints: [require.resolve(specifier)],
     outfile,
     bundle: true,
     platform: 'node',
@@ -22,10 +16,20 @@ function reactRouterModuleMapper(): Record<string, string> {
     external: ['react', 'react-dom'],
     logLevel: 'warning',
   });
-  return { '^react-router$': outfile };
+  return outfile;
 }
 
-const reactRouterMapper = reactRouterModuleMapper();
+// react-router 8 is ESM-only. v7 ships CJS and is used as-is.
+function reactRouterModuleMapper(): Record<string, string> {
+  const { version } = JSON.parse(readFileSync(join(__dirname, 'node_modules/react-router/package.json'), 'utf8'));
+  if (Number(version.split('.')[0]) < 8) {
+    return {};
+  }
+  return { '^react-router$': bundleForJest('react-router') };
+}
+
+// jose v6 is ESM-only.
+const esmOnlyModuleMapper = { ...reactRouterModuleMapper(), '^jose$': bundleForJest('jose') };
 
 const config: Config = {
   // Automatically clear mock calls, instances, contexts and results before every test
@@ -64,7 +68,7 @@ const config: Config = {
       },
       moduleNameMapper: {
         '^(\\.{1,2}/.*)\\.js$': '$1',
-        ...reactRouterMapper,
+        ...esmOnlyModuleMapper,
       },
     },
     {
@@ -76,7 +80,7 @@ const config: Config = {
       },
       moduleNameMapper: {
         '^(\\.{1,2}/.*)\\.js$': '$1',
-        ...reactRouterMapper,
+        ...esmOnlyModuleMapper,
       },
       setupFiles: ['<rootDir>/jest.setup.ts'],
     },

@@ -14,7 +14,7 @@ import type {
 import { getWorkOS } from './workos.js';
 
 import { sealData, unsealData } from 'iron-session';
-import { createRemoteJWKSet, decodeJwt, jwtVerify, type JWTPayload } from 'jose';
+import type * as Jose from 'jose';
 import { getConfig } from './config.js';
 import { getPKCECleanupCookieStrings } from './pkce.js';
 import { configureSessionStorage, getSessionStorage } from './sessionStorage.js';
@@ -127,7 +127,7 @@ export async function refreshSession(request: Request, options: { organizationId
       permissions,
       entitlements,
       featureFlags,
-    } = getClaimsFromAccessToken(accessToken);
+    } = await getClaimsFromAccessToken(accessToken);
 
     return {
       user,
@@ -218,7 +218,7 @@ async function updateSession(request: Request, debug: boolean): Promise<Session 
     // istanbul ignore next
     if (debug) console.log(`Session invalid. Refreshing access token that ends in ${session.accessToken.slice(-10)}`);
 
-    const { organizationId } = getClaimsFromAccessToken(session.accessToken);
+    const { organizationId } = await getClaimsFromAccessToken(session.accessToken);
     // If the session is invalid (i.e. the access token has expired) attempt to re-authenticate with the refresh token
     const { accessToken, refreshToken, user, impersonator } =
       await getWorkOS().userManagement.authenticateWithRefreshToken({
@@ -462,7 +462,7 @@ export async function authkitLoader<Data = unknown>(
       permissions = [],
       entitlements = [],
       featureFlags: tokenFeatureFlags = [],
-    } = getClaimsFromAccessToken(session.accessToken);
+    } = await getClaimsFromAccessToken(session.accessToken);
 
     const { impersonator = null } = session;
 
@@ -698,7 +698,7 @@ export async function terminateSession(request: Request, { returnTo }: { returnT
   const encryptedSession = await getSession(cookieHeader);
   const { accessToken } = (await getSessionFromCookie(cookieHeader as string, encryptedSession)) as Session;
 
-  const { sessionId } = getClaimsFromAccessToken(accessToken);
+  const { sessionId } = await getClaimsFromAccessToken(accessToken);
 
   // Destroy the session cookie plus any orphan `wos-auth-verifier-*` cookies
   // from abandoned OAuth flows — the per-flow cookie scheme means an
@@ -723,7 +723,15 @@ export async function terminateSession(request: Request, { returnTo }: { returnT
   });
 }
 
-export function getClaimsFromAccessToken(accessToken: string) {
+// jose v6 is ESM-only. import() loads it from this CommonJS build on every supported Node version, while
+// require() of ESM needs Node 20.19+ or 22.12+.
+let josePromise: Promise<typeof Jose> | undefined;
+function getJose(): Promise<typeof Jose> {
+  return (josePromise ??= import('jose'));
+}
+
+export async function getClaimsFromAccessToken(accessToken: string) {
+  const { decodeJwt } = await getJose();
   const {
     sid: sessionId,
     org_id: organizationId,
@@ -764,10 +772,12 @@ export async function getSessionFromCookie(cookie: string, session?: SessionData
   }
 }
 
-let cachedJWKS: ReturnType<typeof createRemoteJWKSet> | undefined;
+let cachedJWKS: ReturnType<typeof Jose.createRemoteJWKSet> | undefined;
 let cachedJWKSUrl: string | undefined;
 
-function getJWKS(): ReturnType<typeof createRemoteJWKSet> {
+async function getJWKS(): Promise<ReturnType<typeof Jose.createRemoteJWKSet>> {
+  // Await before the cache check so concurrent first calls share one JWKS instead of each creating their own.
+  const { createRemoteJWKSet } = await getJose();
   const jwksUrl = getWorkOS().userManagement.getJwksUrl(getConfig('clientId'));
   if (!cachedJWKS || cachedJWKSUrl !== jwksUrl) {
     cachedJWKS = createRemoteJWKSet(new URL(jwksUrl));
@@ -798,7 +808,7 @@ function getExpectedIssuer(): string | string[] {
 
 // Other token types signed by the same environment key (agent and widget
 // tokens) must not authenticate a session cookie.
-function isUserAccessTokenPayload(payload: JWTPayload): boolean {
+function isUserAccessTokenPayload(payload: Jose.JWTPayload): boolean {
   return (
     typeof payload.sid === 'string' &&
     typeof payload.auth_time === 'number' &&
@@ -808,12 +818,12 @@ function isUserAccessTokenPayload(payload: JWTPayload): boolean {
 }
 
 export async function verifyAccessToken(accessToken: string) {
-  const JWKS = getJWKS();
+  const JWKS = await getJWKS();
+  const { jwtVerify } = await getJose();
   try {
     // No `algorithms` allowlist: WorkOS decides which signing algorithms are valid by publishing keys in the JWKS.
     // jose only matches a token to a JWKS key of the right type, so `none` and HS* tokens still fail.
     // ML-DSA signatures put the sealed cookie over 4 KiB. Support for larger cookies must land before WorkOS signs session tokens with ML-DSA.
-    // shortcut: jose v5 cannot verify Ed25519 or ML-DSA-* tokens (treated as invalid), upgrade to jose v6 with the ESM migration.
     const { payload } = await jwtVerify(accessToken, JWKS, { issuer: getExpectedIssuer() });
     return isUserAccessTokenPayload(payload);
   } catch (e) {

@@ -395,7 +395,7 @@ describe('auth', () => {
         },
         headers: {},
       });
-      getClaimsFromAccessToken.mockReturnValue({ sessionId: 'session-123', exp: Date.now() / 1000 + 3600 });
+      getClaimsFromAccessToken.mockResolvedValue({ sessionId: 'session-123', exp: Date.now() / 1000 + 3600 });
       verifyAccessToken.mockResolvedValue(false);
 
       const result = await withAuth(createMockRequest('wos-session=valid-session-data'));
@@ -445,7 +445,7 @@ describe('auth', () => {
       };
 
       getSessionFromCookie.mockResolvedValue(mockSession);
-      getClaimsFromAccessToken.mockReturnValue(mockClaims);
+      getClaimsFromAccessToken.mockResolvedValue(mockClaims);
 
       const result = await withAuth(createMockRequest('wos-session=valid-session-data'));
 
@@ -505,7 +505,7 @@ describe('auth', () => {
       };
 
       getSessionFromCookie.mockResolvedValue(mockSession);
-      getClaimsFromAccessToken.mockReturnValue(mockClaims);
+      getClaimsFromAccessToken.mockResolvedValue(mockClaims);
 
       // Spy on console.warn
       const consoleWarnSpy = jest.spyOn(console, 'warn').mockImplementation();
