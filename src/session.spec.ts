@@ -1235,7 +1235,7 @@ describe('session', () => {
       expect(authenticateWithRefreshToken).toHaveBeenCalledWith({
         clientId: expect.any(String),
         refreshToken: 'refresh.token',
-        organizationId: undefined,
+        organizationId: 'org-123',
       });
 
       expect(mockSession.set).toHaveBeenCalledWith('jwt', 'new-encrypted-jwt');
@@ -1256,6 +1256,18 @@ describe('session', () => {
         headers: {
           'Set-Cookie': 'new-session-cookie',
         },
+      });
+    });
+
+    it('should keep the current organization from the access token when no organizationId is passed', async () => {
+      (jose.decodeJwt as jest.Mock).mockReturnValueOnce({ sid: 'session-id', org_id: 'org-current' });
+
+      await refreshSession(createMockRequest());
+
+      expect(authenticateWithRefreshToken).toHaveBeenCalledWith({
+        clientId: expect.any(String),
+        refreshToken: 'refresh.token',
+        organizationId: 'org-current',
       });
     });
 
