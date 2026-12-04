@@ -807,27 +807,14 @@ function isUserAccessTokenPayload(payload: JWTPayload): boolean {
   );
 }
 
-// Restrict JWS algorithms explicitly so non-allowlisted variants (none, HS*, PS*, RS384/512) are rejected even if a JWK omits alg.
-// shortcut: jose v5 verifies RS256/ES*/EdDSA and tolerates unknown PQ JWKs, upgrade to jose v6 when moving to ESM to verify Ed25519/ML-DSA-*.
-const ALLOWED_JWT_ALGORITHMS = [
-  'RS256',
-  'ES256',
-  'ES384',
-  'ES512',
-  'EdDSA',
-  'Ed25519',
-  'ML-DSA-44',
-  'ML-DSA-65',
-  'ML-DSA-87',
-];
-
 export async function verifyAccessToken(accessToken: string) {
   const JWKS = getJWKS();
   try {
-    const { payload } = await jwtVerify(accessToken, JWKS, {
-      algorithms: ALLOWED_JWT_ALGORITHMS,
-      issuer: getExpectedIssuer(),
-    });
+    // No `algorithms` allowlist: WorkOS decides which signing algorithms are valid by publishing keys in the JWKS.
+    // jose only matches a token to a JWKS key of the right type, so `none` and HS* tokens still fail.
+    // ML-DSA signatures put the sealed cookie over 4 KiB. Support for larger cookies must land before WorkOS signs session tokens with ML-DSA.
+    // shortcut: jose v5 cannot verify Ed25519 or ML-DSA-* tokens (treated as invalid), upgrade to jose v6 with the ESM migration.
+    const { payload } = await jwtVerify(accessToken, JWKS, { issuer: getExpectedIssuer() });
     return isUserAccessTokenPayload(payload);
   } catch (e) {
     return false;

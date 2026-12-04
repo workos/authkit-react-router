@@ -519,25 +519,13 @@ describe('session', () => {
         jsonSpy.mockRestore();
       });
 
-      const expectedAlgorithms = [
-        'RS256',
-        'ES256',
-        'ES384',
-        'ES512',
-        'EdDSA',
-        'Ed25519',
-        'ML-DSA-44',
-        'ML-DSA-65',
-        'ML-DSA-87',
-      ];
-
       it('validates the access token issuer claim against https://api.workos.com by default', async () => {
         await authkitLoader(createLoaderArgs(createMockRequest()));
 
         expect(jwtVerify).toHaveBeenCalled();
         for (const call of jwtVerify.mock.calls) {
           expect(call[0]).toBe('valid.jwt.token');
-          expect(call[2]).toEqual({ algorithms: expectedAlgorithms, issuer: 'https://api.workos.com' });
+          expect(call[2]).toEqual({ issuer: 'https://api.workos.com' });
         }
       });
 
@@ -552,7 +540,7 @@ describe('session', () => {
 
         expect(jwtVerify).toHaveBeenCalled();
         for (const call of jwtVerify.mock.calls) {
-          expect(call[2]).toEqual({ algorithms: expectedAlgorithms, issuer: 'https://api.workos-test.com' });
+          expect(call[2]).toEqual({ issuer: 'https://api.workos-test.com' });
         }
       });
 
@@ -571,7 +559,7 @@ describe('session', () => {
 
         expect(jwtVerify).toHaveBeenCalled();
         for (const call of jwtVerify.mock.calls) {
-          expect(call[2]).toEqual({ algorithms: expectedAlgorithms, issuer: 'http://localhost:7000' });
+          expect(call[2]).toEqual({ issuer: 'http://localhost:7000' });
         }
       });
 
@@ -586,7 +574,7 @@ describe('session', () => {
 
         expect(jwtVerify).toHaveBeenCalled();
         for (const call of jwtVerify.mock.calls) {
-          expect(call[2]).toEqual({ algorithms: expectedAlgorithms, issuer: 'https://api.workos.com:8443' });
+          expect(call[2]).toEqual({ issuer: 'https://api.workos.com:8443' });
         }
       });
 
@@ -603,7 +591,7 @@ describe('session', () => {
 
         expect(jwtVerify).toHaveBeenCalled();
         for (const call of jwtVerify.mock.calls) {
-          expect(call[2]).toEqual({ algorithms: expectedAlgorithms, issuer: 'https://auth.example.com' });
+          expect(call[2]).toEqual({ issuer: 'https://auth.example.com' });
         }
       });
 
@@ -619,7 +607,6 @@ describe('session', () => {
         expect(jwtVerify).toHaveBeenCalled();
         for (const call of jwtVerify.mock.calls) {
           expect(call[2]).toEqual({
-            algorithms: expectedAlgorithms,
             issuer: ['https://auth.example.com', 'https://api.workos.com/user_management/client_123'],
           });
         }

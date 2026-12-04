@@ -41,7 +41,7 @@ describe('verifyAccessToken algorithm handling', () => {
       });
     }
 
-    // RSA key without alg verifies the explicit allowlist blocks PS256 even when JWK omits alg.
+    // RSA key without alg: there is no algorithm allowlist, so a PS256 token from this key verifies.
     const rsaNoAlg = await generateKeyPair('PS256');
     rsaNoAlgKey = {
       alg: 'PS256',
@@ -54,6 +54,8 @@ describe('verifyAccessToken algorithm handling', () => {
     const mixedKeys: JWK[] = [
       ...Array.from(entries.values(), (e) => e.jwk),
       rsaNoAlgKey.jwk,
+      // The same RSA key pinned to RS256 by its JWK `alg`.
+      { ...rsaNoAlgKey.jwk, kid: 'kid-rsa-pinned-rs256', alg: 'RS256' },
       // Include a future post-quantum key alongside supported keys to verify JWKS tolerance.
       { kty: 'AKP', alg: 'ML-DSA-65', kid: 'kid-future-pq', use: 'sig', pub: 'AAAA' } as JWK,
     ];
@@ -121,10 +123,19 @@ describe('verifyAccessToken algorithm handling', () => {
     },
   );
 
-  it('rejects PS256 even when the matching RSA JWK omits alg', async () => {
+  it('accepts PS256 tokens signed by an RSA JWK without alg', async () => {
     serveMixedJwks = true;
     process.env.WORKOS_CLIENT_ID = 'client_mixed_jwks_test';
     const token = await signUserToken(rsaNoAlgKey.alg, rsaNoAlgKey.kid, rsaNoAlgKey.privateKey);
+
+    await expect(verifyAccessToken(token)).resolves.toBe(true);
+  });
+
+  it('rejects a PS256 token when the matching RSA JWK pins alg to RS256', async () => {
+    serveMixedJwks = true;
+    process.env.WORKOS_CLIENT_ID = 'client_mixed_jwks_test';
+    // A JWK's `alg` pins the key to one algorithm, which lets WorkOS restrict algorithms per key without an SDK allowlist.
+    const token = await signUserToken('PS256', 'kid-rsa-pinned-rs256', rsaNoAlgKey.privateKey);
 
     await expect(verifyAccessToken(token)).resolves.toBe(false);
   });
