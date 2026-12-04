@@ -150,8 +150,9 @@ describe('verifyAccessToken algorithm handling', () => {
     await expect(verifyAccessToken(token)).resolves.toBe(false);
   });
 
-  // WebCrypto has ML-DSA from Node 24.
-  const itWithMlDsa = Number(process.versions.node.split('.')[0]) >= 24 ? it : it.skip;
+  // WebCrypto has ML-DSA from Node 24.7.0.
+  const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
+  const itWithMlDsa = nodeMajor > 24 || (nodeMajor === 24 && nodeMinor >= 7) ? it : it.skip;
   itWithMlDsa('verifies ML-DSA-65 tokens when the runtime supports ML-DSA', async () => {
     serveMixedJwks = true;
     process.env.WORKOS_CLIENT_ID = 'client_mixed_jwks_test';
