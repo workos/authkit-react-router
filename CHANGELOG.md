@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 While the package is pre-1.0, minor version bumps (e.g. `0.4.x → 0.10.0`) are
 used to signal breaking changes.
 
+## [0.14.1](https://github.com/workos/authkit-react-router/compare/v0.14.0...v0.14.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* accept any JWT algorithm the JWKS can verify ([#110](https://github.com/workos/authkit-react-router/issues/110)) ([c0e954b](https://github.com/workos/authkit-react-router/commit/c0e954be8760fbd389db10b44b03f74b378cdd04))
+* enforce explicit JWT algorithm allowlist ([#106](https://github.com/workos/authkit-react-router/issues/106)) ([87031dc](https://github.com/workos/authkit-react-router/commit/87031dcd35015494a223423d41bbf731a054bbe7))
+
 ## [0.14.0](https://github.com/workos/authkit-react-router/compare/v0.13.0...v0.14.0) (2026-11-24)
 
 
