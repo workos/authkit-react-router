@@ -812,6 +812,53 @@ describe('session', () => {
         );
       });
 
+      describe('when the session has no headers', () => {
+        // A session from the cookie has no `headers` property while the access token is valid.
+        beforeEach(() => {
+          unsealData.mockResolvedValue(mockSessionData);
+        });
+
+        it('should handle a JSON loader response', async () => {
+          const customLoader = jest.fn().mockReturnValue(
+            new Response(JSON.stringify({ customData: 'test-value' }), {
+              headers: {
+                'Custom-Header': 'test-header',
+                'Content-Type': 'application/json',
+              },
+            }),
+          );
+
+          const { data, init } = await authkitLoader(createLoaderArgs(createMockRequest()), customLoader);
+
+          expect(getHeaderValue(init?.headers, 'Custom-Header')).toBe('test-header');
+          expect(getHeaderValue(init?.headers, 'Set-Cookie')).toBeNull();
+          expect(data).toEqual(
+            expect.objectContaining({
+              customData: 'test-value',
+              user: mockSessionData.user,
+            }),
+          );
+        });
+
+        it('should pass through a non-JSON loader response', async () => {
+          const htmlContent = '<html><body><h1>Hello World!</h1></body></html>';
+          const customLoader = jest.fn().mockReturnValue(
+            new Response(htmlContent, {
+              headers: {
+                'Content-Type': 'text/html',
+              },
+            }),
+          );
+
+          const result = await authkitLoader(createLoaderArgs(createMockRequest()), customLoader);
+
+          assertIsResponse(result);
+          expect(await result.text()).toBe(htmlContent);
+          expect(result.headers.get('Content-Type')).toBe('text/html');
+          expect(result.headers.get('Set-Cookie')).toBeNull();
+        });
+      });
+
       it('should pass through loader redirects', async () => {
         const redirectResponse = redirect('/dashboard', {
           headers: { 'X-Redirect-Reason': 'test' },
