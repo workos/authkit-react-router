@@ -663,8 +663,11 @@ async function handleAuthLoader(
 
     const newResponse = new Response(loaderResult.body, loaderResult);
 
-    if (session) {
-      newResponse.headers.append('Set-Cookie', session.headers['Set-Cookie']);
+    // A session with a valid access token has no `headers` property.
+    const sessionCookie = session?.headers?.['Set-Cookie'];
+
+    if (sessionCookie) {
+      newResponse.headers.append('Set-Cookie', sessionCookie);
     }
 
     if (!isJsonResponse(newResponse)) {
