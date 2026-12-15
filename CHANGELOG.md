@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 While the package is pre-1.0, minor version bumps (e.g. `0.4.x → 0.10.0`) are
 used to signal breaking changes.
 
+## [0.15.0](https://github.com/workos/authkit-react-router/compare/v0.14.1...v0.15.0) (2026-12-08)
+
+
+### Features
+
+* upgrade jose to v6 ([#111](https://github.com/workos/authkit-react-router/issues/111)) ([4f05351](https://github.com/workos/authkit-react-router/commit/4f053518348473f9c9e414c991a81e0dd44f5154))
+
+
+### Bug Fixes
+
+* guard missing session headers in loader ([#113](https://github.com/workos/authkit-react-router/issues/113)) ([bfb8b0e](https://github.com/workos/authkit-react-router/commit/bfb8b0eb36bd0fe9e948850073d8fda6fb5d5b12))
+
 ## [0.14.1](https://github.com/workos/authkit-react-router/compare/v0.14.0...v0.14.1) (2026-12-04)
 
 
