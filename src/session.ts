@@ -100,7 +100,6 @@ export function isTransientRefreshError(error: unknown): boolean {
  * @returns A promise that resolves to the new session object
  */
 export async function refreshSession(request: Request, options: { organizationId?: string } = {}) {
-  const { organizationId } = options;
   const { getSession } = await getSessionStorage();
   const cookie = request.headers.get('Cookie');
   const session = cookie ? await getSessionFromCookie(cookie) : null;
@@ -108,6 +107,9 @@ export async function refreshSession(request: Request, options: { organizationId
     const { url, headers } = await getAuthorizationUrl({ request });
     throw redirect(url, { headers });
   }
+
+  // Keep the session's current organization unless the caller asks to switch.
+  const organizationId = options.organizationId ?? getClaimsFromAccessToken(session.accessToken).organizationId;
 
   try {
     const refreshResult = await getWorkOS().userManagement.authenticateWithRefreshToken({
